@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use crate::test_utils;
+use serde::{Deserialize, Serialize};
 use serde_generate::{dart, CodeGeneratorConfig, Encoding, SourceInstaller};
+use serde_reflection::{Registry, Samples, Tracer, TracerConfig};
 use std::fs::read_to_string;
 use std::{
     io::Result,
@@ -23,9 +25,16 @@ fn install_test_dependencies(path: &Path) -> Result<()> {
 
 fn generate_with_config(source_path: PathBuf, config: &CodeGeneratorConfig) -> PathBuf {
     let registry = test_utils::get_registry().unwrap();
+    generate_with_registry(source_path, config, &registry)
+}
 
+fn generate_with_registry(
+    source_path: PathBuf,
+    config: &CodeGeneratorConfig,
+    registry: &Registry,
+) -> PathBuf {
     let installer = dart::Installer::new(source_path.clone());
-    installer.install_module(config, &registry).unwrap();
+    installer.install_module(config, registry).unwrap();
     installer.install_serde_runtime().unwrap();
     installer.install_bincode_runtime().unwrap();
     installer.install_bcs_runtime().unwrap();
@@ -152,4 +161,53 @@ fn test_dart_code_includes_getters_for_shared_properties_of_complex_enums() {
     assert!(!generated_class_style.contains("String get a;\n"));
     assert!(!generated_class_style.contains("String get b;\n"));
     assert!(!generated_class_style.contains("String get c;\n"));
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RenamedVariants {
+    ById(u32),
+    NonStopSeek { step: i8 },
+    StopFastStep,
+}
+
+#[test]
+fn test_dart_variant_classes_are_upper_camel_case_when_serde_renames_them() {
+    let source_path = tempdir()
+        .unwrap()
+        .path()
+        .join("dart_renamed_variants_project");
+
+    let mut tracer = Tracer::new(TracerConfig::default());
+    tracer
+        .trace_type::<RenamedVariants>(&Samples::new())
+        .unwrap();
+    let registry = tracer.registry().unwrap();
+
+    let config = CodeGeneratorConfig::new("example".to_string())
+        .with_encodings(vec![Encoding::Bincode])
+        .with_c_style_enums(true);
+
+    generate_with_registry(source_path.clone(), &config, &registry);
+
+    let generated =
+        read_to_string(source_path.join("lib/src/example/renamed_variants.dart")).unwrap();
+
+    // class declarations and the `load` switch must agree, so both are checked
+    for class in [
+        "RenamedVariantsById",
+        "RenamedVariantsNonStopSeek",
+        "RenamedVariantsStopFastStep",
+    ] {
+        assert!(
+            generated.contains(&format!("class {class} ")),
+            "missing class {class}"
+        );
+        assert!(
+            generated.contains(&format!("return {class}.load(deserializer);")),
+            "load does not construct {class}"
+        );
+    }
+    assert!(!generated.contains("by_id"));
+    assert!(!generated.contains("non_stop_seek"));
 }
