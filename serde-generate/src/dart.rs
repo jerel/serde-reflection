@@ -1129,7 +1129,7 @@ switch (index) {{"#,
                     "case {}: return {}{}.load(deserializer);",
                     index,
                     self.quote_qualified_name(name).to_camel_case(),
-                    self.quote_field(&variant.name),
+                    self.quote_field(&variant.name.to_camel_case()),
                 )?;
             }
             writeln!(
@@ -1166,7 +1166,7 @@ switch (index) {{"#,
             self.output_variant(
                 base,
                 *index,
-                &format!("{}{}", base, &variant.name),
+                &format!("{}{}", base, &variant.name.to_camel_case()),
                 &variant.value,
             )?;
         }
